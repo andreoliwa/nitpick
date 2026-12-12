@@ -197,7 +197,7 @@ class StyleManager:  # pylint: disable=too-many-instance-attributes
         else:
             paths = glob_files(project_root, [NITPICK_STYLE_TOML])
             if paths:
-                chosen_styles = [sorted(paths)[0].expanduser().resolve().as_uri()]
+                chosen_styles = [min(paths).expanduser().resolve().as_uri()]
                 log_message = "Using local style found climbing the directory tree"
             else:
                 yield Reporter().make_fuss(StyleViolations.NO_STYLE_CONFIGURED)

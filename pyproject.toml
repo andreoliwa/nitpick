@@ -138,6 +138,7 @@ skip-magic-trailing-comma = true
 ignore = [
   "ANN", # https://beta.ruff.rs/docs/rules/#flake8-annotations-ann # TODO: fix: add typing annotations (fix 249 errors and remove this ignore)
   "COM", # https://beta.ruff.rs/docs/rules/#flake8-commas-com
+  "CPY", # https://docs.astral.sh/ruff/rules/#flake8-copyright-cpy # No copyright notice is used in this project
   "D107", # Missing docstring in `__init__`
   "D202", # No blank lines allowed after function docstring
   "D203", # 1 blank line required before class docstring
@@ -170,6 +171,7 @@ max-complexity = 10
 # ERA https://beta.ruff.rs/docs/rules/#eradicate-era
 # INP001 File `xxx.py` is part of an implicit namespace package. Add an `__init__.py`.
 # PLR0913 Too many arguments to function call
+# PLR0917 Too many positional arguments
 # S101 use of assert detected
 # S105 Possible hardcoded password
 # T201 `print` found
@@ -179,8 +181,8 @@ max-complexity = 10
 "docs/**" = ["ANN", "INP001", "T201", "T203"]
 "docs/ideas/lab.py" = ["ERA"]
 "src/nitpick/blender.py" = ["ERA"]
-"tasks.py" = ["ANN", "PLR0913", "T201", "T203"]
-"tests/**" = ["ANN", "PLR0913", "S101", "S105", "T201", "T203"]
+"tasks.py" = ["ANN", "PLR0913", "PLR0917", "T201", "T203"]
+"tests/**" = ["ANN", "PLR0913", "PLR0917", "S101", "S105", "T201", "T203"]
 "tests/data/**" = ["INP001"]
 
 # https://docs.astral.sh/ruff/settings/#lint_pydocstyle_convention

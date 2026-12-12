@@ -701,8 +701,10 @@ def test_invalid_tool_nitpick_on_pyproject_toml(offline, tmp_path):
     for style, error_message in [
         (
             'style = [""]\nextra_values = "also raise warnings"',
-            f"extra_values: Unknown configuration. See {READ_THE_DOCS_URL}configuration.html."
-            "\nstyle.0: Shorter than minimum length 1.",
+            (
+                f"extra_values: Unknown configuration. See {READ_THE_DOCS_URL}configuration.html."
+                "\nstyle.0: Shorter than minimum length 1."
+            ),
         ),
         ('style = ""', "style: Shorter than minimum length 1."),
         ("style = 1", "style: Not a valid string."),
