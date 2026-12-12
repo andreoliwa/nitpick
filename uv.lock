@@ -450,9 +450,25 @@ wheels = [
 name = "configupdater"
 version = "3.2"
 source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version < '3.11'",
+]
 sdist = { url = "https://files.pythonhosted.org/packages/2b/f4/603bd8a65e040b23d25b5843836297b0f4e430f509d8ed2ef8f072fb4127/ConfigUpdater-3.2.tar.gz", hash = "sha256:9fdac53831c1b062929bf398b649b87ca30e7f1a735f3fbf482072804106306b", size = 140603, upload-time = "2023-11-27T17:16:45.434Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/e7/f0/b59cb7613d9d0f866b6ff247c5953ad78363c27ff5d684a2a98899ab8220/ConfigUpdater-3.2-py2.py3-none-any.whl", hash = "sha256:0f65a041627d7693840b4dd743581db4c441c97195298a29d075f91b79539df2", size = 34688, upload-time = "2023-11-27T17:16:43.53Z" },
+]
+
+[[package]]
+name = "configupdater"
+version = "4.2"
+source = { registry = "https://pypi.org/simple" }
+resolution-markers = [
+    "python_full_version >= '3.12'",
+    "python_full_version == '3.11.*'",
+]
+sdist = { url = "https://files.pythonhosted.org/packages/e4/05/ccc747482c66f6178637ba40f31ca419dd26e7e922cf807be49a34cee496/configupdater-4.2.tar.gz", hash = "sha256:b1ae72b09870365a00fc89068d233404ead65b9cf90b75ea2198408fe24b4a76", size = 151021, upload-time = "2026-12-05T11:47:03.208Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/cf/45/a254b8db2e8505bde5198730b2b948e71b5f8f577064bcd82816602c993f/configupdater-4.2-py3-none-any.whl", hash = "sha256:20d8803f61bee61bee7120450ce21f57a7536ae3ce10e773f427191c09cd88e4", size = 38002, upload-time = "2026-12-05T11:47:01.981Z" },
 ]
 
 [[package]]
@@ -1576,7 +1592,8 @@ dependencies = [
     { name = "attrs" },
     { name = "autorepr" },
     { name = "click" },
-    { name = "configupdater" },
+    { name = "configupdater", version = "3.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version < '3.11'" },
+    { name = "configupdater", version = "4.2", source = { registry = "https://pypi.org/simple" }, marker = "python_full_version >= '3.11'" },
     { name = "dictdiffer" },
     { name = "dpath" },
     { name = "flake8" },
@@ -1642,7 +1659,7 @@ requires-dist = [
     { name = "attrs", specifier = ">=20.1.0" },
     { name = "autorepr" },
     { name = "click" },
-    { name = "configupdater", specifier = "<4" },
+    { name = "configupdater", specifier = "<5" },
     { name = "dictdiffer" },
     { name = "dpath" },
     { name = "flake8", specifier = ">=3.0.0" },
