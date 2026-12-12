@@ -310,8 +310,12 @@ def _build_library(gitref: bool = True) -> list[str]:
         clean_root = path.relative_to(repo_root()).as_posix().replace("site-packages/", "src/")
 
         # Markdown link format with GitHub URL
-        # Use macro syntax for version-aware URLs in docs, or relative path for README
-        github_url = f"{{{{ github_url('{clean_root}') }}}}" if gitref else clean_root
+        # Use macros in MkDocs and absolute links in the README rendered by PyPI.
+        github_url = (
+            f"{{{{ github_url('{clean_root}') }}}}"
+            if gitref
+            else f"https://github.com/andreoliwa/nitpick/blob/master/{clean_root}"
+        )
         style_link = f"[{style.formatted}]({github_url})"
         name_link = f"[{style.name}]({style.url})" if style.url else style.name
 
