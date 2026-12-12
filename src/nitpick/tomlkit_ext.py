@@ -38,20 +38,18 @@ def _replace_toml_document_getitem(original_method: Callable) -> Callable:
         This is a case that is not handled by tomlkit, it fails with an error.
         """
         if isinstance(key, str) and TOMLKIT_DOT in key:
-            # Prefer an exact key (e.g. ".editorconfig") over dotted-path lookup.
-            # tomlkit>=0.15 uses __getitem__ during equality, so leading-dot keys
-            # must not be split into an empty first segment.
+            # tomlkit 0.15 compares documents with `__getitem__`, so a literal key containing a dot (".editorconfig")
+            # must be found first. Only split the key when it doesn't exist as is.
             try:
                 return original_method(self, key)
             except NonExistentKey:
-                current = self
-                for subkey in key.split(TOMLKIT_DOT):
-                    if not subkey:
-                        raise
-                    current = current.get(subkey)
-                    if current is None:
-                        raise NonExistentKey(subkey)
-                return current
+                pass
+            current = self
+            for subkey in key.split(TOMLKIT_DOT):
+                current = current.get(subkey)
+                if current is None:
+                    raise NonExistentKey(subkey)
+            return current
         return original_method(self, key)
 
     return inner_getitem
@@ -133,11 +131,9 @@ def update_comment_before(table: Table, key: str, marker: str, comment: str) -> 
     container: Container = table.value
     key_index = _find_key(container, key)
     hashed_lines = multiline_comment_with_markers(marker, comment)
-    # Build the comment text ourselves. tomlkit.comment() used to prefix only the
-    # first line with "# "; 0.15.1+ prefixes every line. Pre-joining with "# "
-    # then produced "# # ..." on continuation lines.
-    rendered = TOMLKIT_COMMENT + f"\n{TOMLKIT_COMMENT}".join(hashed_lines)
-    new_comment = Comment(Trivia(comment_ws="  ", comment=rendered))
+    # Build the item directly: tomlkit 0.15 prefixes every line of a multiline comment, older versions only the first
+    comment_text = "\n".join(f"{TOMLKIT_COMMENT}{line}" for line in hashed_lines)
+    new_comment = Comment(Trivia(comment_ws="  ", comment=comment_text))
     if key_index is None:
         table.add(new_comment)
         return

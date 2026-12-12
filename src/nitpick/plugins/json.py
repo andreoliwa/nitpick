@@ -36,8 +36,33 @@ class JsonFileSchema(BaseNitpickSchema):
 class JsonPlugin(NitpickPlugin):
     """Enforce configurations and autofix JSON files.
 
-    Add the configurations for the file name you wish to check.
-    Style example: [the default config for package.json](https://github.com/andreoliwa/nitpick/blob/master/src/nitpick/resources/javascript/package-json.toml).
+    Configure a JSON file in a table named after its project-relative path.
+    `contains_keys` lists required keys and accepts any existing value for them.
+    Fix suggestions use `"<some value here>"` as a placeholder for missing keys.
+
+    `contains_json` specifies values as TOML strings containing JSON. Quote a
+    nested path such as `"repository.type"` so TOML reads it as a single key.
+
+    ```toml
+    ["package.json"]
+    contains_keys = ["name", "repository.url"]
+
+    ["package.json".contains_json]
+    "repository.type" = '"git"'
+    ```
+
+    With `{"name": "demo", "repository": {"type": "svn"}}` in `package.json`,
+    `nitpick check` reports the missing `repository.url` and the different
+    `repository.type`. `nitpick fix` adds the placeholder URL and sets the
+    repository type to `"git"`.
+
+    If a requested array item is missing, `nitpick fix` can replace the
+    existing array with the suggested items. Review array suggestions with
+    `nitpick check` before applying them.
+
+    The built-in styles include examples for
+    [package.json](https://github.com/andreoliwa/nitpick/blob/master/src/nitpick/resources/javascript/package-json.toml)
+    and [Commitlint](https://github.com/andreoliwa/nitpick/blob/master/src/nitpick/resources/any/commitlint.toml).
     """
 
     validation_schema = JsonFileSchema
