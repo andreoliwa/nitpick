@@ -9,12 +9,13 @@ on: [push, pull_request]
 
 jobs:
   # Adapted from https://github.com/marketplace/actions/skip-duplicate-actions
-  pre_job:
+  pre-job:
     # continue-on-error: true # TODO: Uncomment once integration is finished
     runs-on: ubuntu-latest
     # Map a step output to a job output
     outputs:
       should_skip: ${{ steps.skip_check.outputs.should_skip }}
+      skipped_by: ${{ steps.skip_check.outputs.skipped_by }}
     steps:
       - id: skip_check
         uses: fkirc/skip-duplicate-actions@v5
@@ -23,10 +24,10 @@ jobs:
           concurrent_skipping: "same_content_newer"
 
   build:
-    needs: pre_job
+    needs: pre-job
     # Always run the build step when pushing to master
     if:
-      needs.pre_job.outputs.should_skip != 'true' || (github.event_name == 'push'
+      needs.pre-job.outputs.should_skip != 'true' || (github.event_name == 'push'
       && github.ref == 'refs/heads/master')
     name: "${{ matrix.name }}"
     strategy:
@@ -121,3 +122,57 @@ jobs:
           fail_ci_if_error: false
           files: ./coverage.xml
           token: ${{ secrets.CODECOV_TOKEN }}
+
+  # The only required status check, based on the FAQ of skip-duplicate-actions:
+  # https://github.com/fkirc/skip-duplicate-actions#how-to-use-skip-check-with-required-matrix-jobs
+  # A skipped matrix job never reports its real names (lint, docs, test-*),
+  # so a PR would wait forever for them. This job has a fixed name and always runs.
+  # The FAQ version is skipped together with the build, and a skipped job counts as green.
+  # That let a PR merge while lint had failed on the push run of the same commit.
+  # So when this run is skipped as a duplicate, wait for the run that did the work and copy its result.
+  ci-gate:
+    name: ci-gate
+    if: always()
+    runs-on: ubuntu-latest
+    needs:
+      - pre-job
+      - build
+    permissions:
+      actions: read
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SHOULD_SKIP: ${{ needs.pre-job.outputs.should_skip }}
+      SKIPPED_BY: ${{ needs.pre-job.outputs.skipped_by }}
+      BUILD_RESULT: ${{ needs.build.result }}
+      PRE_JOB_RESULT: ${{ needs.pre-job.result }}
+    steps:
+      - name: Report the result of this run or of the run that was skipped in favor of
+        run: |
+          if [ "$PRE_JOB_RESULT" != "success" ]; then
+            echo "pre-job: $PRE_JOB_RESULT"
+            exit 1
+          fi
+          if [ "$BUILD_RESULT" = "success" ]; then
+            exit 0
+          fi
+          if [ "$SHOULD_SKIP" != "true" ]; then
+            echo "build: $BUILD_RESULT"
+            exit 1
+          fi
+          run_id=$(echo "$SKIPPED_BY" | jq -r '.id // empty')
+          if [ -z "$run_id" ]; then
+            echo "Skipped, but no run to copy the result from"
+            exit 1
+          fi
+          # Wait up to 2 hours for the run that did the work
+          for _ in $(seq 1 240); do
+            read -r status conclusion < <(gh run view "$run_id" --repo "$GITHUB_REPOSITORY" --json status,conclusion --jq '"\(.status) \(.conclusion)"')
+            echo "Run $run_id: $status $conclusion"
+            if [ "$status" = "completed" ]; then
+              [ "$conclusion" = "success" ] && exit 0
+              exit 1
+            fi
+            sleep 30
+          done
+          echo "Timed out waiting for run $run_id"
+          exit 1
