@@ -51,7 +51,7 @@ dependencies = [
   "attrs>=20.1.0", # attr.define introduced in this version
   "autorepr",
   "click",
-  "ConfigUpdater",
+  "ConfigUpdater<4", # 4.x makes the class abstract and pylint fails on ini.py; pinned until the code is compatible
   "dictdiffer",
   "dpath",
   # TODO: build: upgrading importlib-metadata to 4.10.1 downgrades the following packages:

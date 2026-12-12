@@ -1642,7 +1642,7 @@ requires-dist = [
     { name = "attrs", specifier = ">=20.1.0" },
     { name = "autorepr" },
     { name = "click" },
-    { name = "configupdater" },
+    { name = "configupdater", specifier = "<4" },
     { name = "dictdiffer" },
     { name = "dpath" },
     { name = "flake8", specifier = ">=3.0.0" },
