@@ -604,6 +604,7 @@ class YamlDoc(BaseDoc):
             self._string = Path(self.path).read_text(encoding="UTF-8")
         if self._string is not None:
             self._object = self.updater.loads(self._string)
+            self.updater.explicit_start = re.search(r"^---(?=[ \t\r\n]|$)", self._string, re.MULTILINE) is not None
         if self._object is not None:
             self._reformatted = self.updater.dumps(self._object)
         return True

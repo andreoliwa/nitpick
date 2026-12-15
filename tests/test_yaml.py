@@ -2,9 +2,20 @@
 
 import warnings
 
+import pytest
+
 from nitpick.plugins.yaml import YamlPlugin
 from nitpick.violations import Fuss, SharedViolations
 from tests.helpers import ProjectMock, filter_desired_warning
+
+
+@pytest.mark.parametrize("document_start", ["", "---\n"])
+def test_fix_preserves_yaml_document_start(tmp_path, document_start):
+    """Preserve the document start marker when fixing a YAML file."""
+    filename = "settings.yaml"
+    project = ProjectMock(tmp_path).save_file(filename, f"{document_start}enabled: false")
+    project.style(f'["{filename}"]\nenabled = true').api_fix(filename)
+    assert project.read_file(filename) == f"{document_start}enabled: true\n"
 
 
 def test_suggest_initial_contents(tmp_path, datadir):
