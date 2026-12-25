@@ -18,6 +18,116 @@ def test_fix_preserves_yaml_document_start(tmp_path, document_start):
     assert project.read_file(filename) == f"{document_start}enabled: true\n"
 
 
+def test_falsy_values(tmp_path):
+    """Compare and autofix falsy values and bool/int mismatches in YAML files."""
+    filename = "foo.yaml"
+    project = (
+        ProjectMock(tmp_path)
+        .save_file(
+            filename,
+            """
+            boolean_true: false
+            boolean_false: true
+            zero_int: 1
+            zero_float: 1.5
+            empty_string: does not match
+            int_for_bool: 0
+            bool_for_int: false
+            already_false: false
+            scalar_for_list: false
+            scalar_for_dict: false
+            typed_list:
+              - 0
+              - 'False'
+            steps:
+              - name: lint
+                continue_on_error: 0
+            """,
+        )
+        .style(f"""
+            ["{filename}"]
+            boolean_true = true
+            boolean_false = false
+            zero_int = 0
+            zero_float = 0.0
+            empty_string = ""
+            int_for_bool = false
+            bool_for_int = 0
+            already_false = false
+            scalar_for_list = ["a"]
+            typed_list = [false]
+
+            ["{filename}".__list_keys]
+            steps = "name"
+
+            ["{filename}".scalar_for_dict]
+            enabled = false
+
+            [["{filename}".steps]]
+            name = "lint"
+            continue_on_error = false
+            """)
+    )
+    project.api_check_then_fix(
+        Fuss(
+            True,
+            filename,
+            SharedViolations.DIFFERENT_VALUES.code + YamlPlugin.violation_base_code,
+            " has different values. Use this:",
+            """
+            boolean_true: true
+            boolean_false: false
+            zero_int: 0
+            zero_float: 0.0
+            empty_string: ''
+            int_for_bool: false
+            bool_for_int: 0
+            scalar_for_list:
+              - a
+            """,
+        ),
+        Fuss(
+            True,
+            filename,
+            SharedViolations.MISSING_VALUES.code + YamlPlugin.violation_base_code,
+            " has missing values:",
+            """
+            typed_list:
+              - false
+            scalar_for_dict:
+              enabled: false
+            steps:
+              - name: lint
+                continue_on_error: false
+            """,
+        ),
+    ).assert_file_contents(
+        filename,
+        """
+        boolean_true: true
+        boolean_false: false
+        zero_int: 0
+        zero_float: 0.0
+        empty_string: ''
+        int_for_bool: false
+        bool_for_int: 0
+        already_false: false
+        scalar_for_list:
+          - a
+        scalar_for_dict:
+          enabled: false
+        typed_list:
+          - 0
+          - 'False'
+          - false
+        steps:
+          - name: lint
+            continue_on_error: false
+        """,
+    )
+    project.api_check().assert_violations()
+
+
 def test_suggest_initial_contents(tmp_path, datadir):
     """Suggest contents when YAML files do not exist."""
     filename = ".github/workflows/python.yaml"
