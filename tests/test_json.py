@@ -183,3 +183,113 @@ def test_jsonfile_deprecated(tmp_path):
         )
         assert len(filtered) == 1
         assert issubclass(filtered[0].category, DeprecationWarning)
+
+
+def test_contains_json_falsy_values(tmp_path):
+    """Compare and autofix falsy values and bool/int mismatches with "contains_json"."""
+    filename = "settings.json"
+    ProjectMock(tmp_path).style(f"""
+        ["{filename}".contains_json]
+        "python.linting.pylintEnabled" = "false"
+        flake8Enabled = "true"
+        zeroInt = "0"
+        zeroFloat = "0.0"
+        emptyString = '""'
+        nullValue = "null"
+        intForBool = "false"
+        boolForInt = "0"
+        alreadyFalse = "false"
+        listValues = "[false]"
+        nested = '{{"enabled": false, "count": 0}}'
+        """).save_file(
+        filename,
+        """
+        {
+          "alreadyFalse": false,
+          "boolForInt": false,
+          "emptyString": "abc",
+          "flake8Enabled": true,
+          "intForBool": 0,
+          "listValues": [
+            "False"
+          ],
+          "nested": {
+            "count": 1,
+            "enabled": true
+          },
+          "nullValue": "present",
+          "python": {
+            "linting": {
+              "pylintEnabled": true
+            }
+          },
+          "zeroFloat": 1.5,
+          "zeroInt": 1
+        }
+        """,
+    ).api_check_then_fix(
+        Fuss(
+            True,
+            filename,
+            SharedViolations.DIFFERENT_VALUES.code + JsonPlugin.violation_base_code,
+            " has different values. Use this:",
+            """
+            {
+              "boolForInt": 0,
+              "emptyString": "",
+              "intForBool": false,
+              "nested": {
+                "count": 0,
+                "enabled": false
+              },
+              "nullValue": null,
+              "python": {
+                "linting": {
+                  "pylintEnabled": false
+                }
+              },
+              "zeroFloat": 0.0,
+              "zeroInt": 0
+            }
+            """,
+        ),
+        Fuss(
+            True,
+            filename,
+            SharedViolations.MISSING_VALUES.code + JsonPlugin.violation_base_code,
+            " has missing values:",
+            """
+            {
+              "listValues": [
+                false
+              ]
+            }
+            """,
+        ),
+    ).assert_file_contents(
+        filename,
+        """
+        {
+          "alreadyFalse": false,
+          "boolForInt": 0,
+          "emptyString": "",
+          "flake8Enabled": true,
+          "intForBool": false,
+          "listValues": [
+            false
+          ],
+          "nested": {
+            "count": 0,
+            "enabled": false
+          },
+          "nullValue": null,
+          "python": {
+            "linting": {
+              "pylintEnabled": false
+            }
+          },
+          "zeroFloat": 0.0,
+          "zeroInt": 0
+        }
+        """,
+    ).api_check().assert_violations()

@@ -27,7 +27,7 @@ from sortedcontainers import SortedDict
 from tomlkit import items
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Iterator
 
     from jmespath.parser import ParsedResult
 
@@ -53,11 +53,28 @@ SEPARATOR_FLATTEN = "$#@"
 SEPARATOR_QUOTED_SPLIT = "#$@"
 
 
+def _bool_number_changes(actual: Any, expected: Any, path: tuple[str | int, ...] = ()) -> Iterator[tuple]:
+    """Yield dictdiffer CHANGE entries for bool vs number pairs that compare equal with ==."""
+    if isinstance(actual, dict) and isinstance(expected, dict):
+        for key, act_val in actual.items():
+            if key in expected:
+                yield from _bool_number_changes(act_val, expected[key], (*path, key))
+    elif isinstance(actual, list) and isinstance(expected, list):
+        limit = min(len(actual), len(expected))
+        for idx, (act_val, exp_val) in enumerate(zip(actual[:limit], expected[:limit], strict=True)):
+            yield from _bool_number_changes(act_val, exp_val, (*path, idx))
+    elif isinstance(actual, bool) != isinstance(expected, bool) and actual == expected:
+        str_parts = [part for part in path if isinstance(part, str) and SEPARATOR_DOT not in part]
+        node: str | list[str | int] = SEPARATOR_DOT.join(str_parts) if len(str_parts) == len(path) else list(path)
+        yield (dictdiffer.CHANGE, node, (actual, expected))
+
+
 def compare_lists_with_dictdiffer(
     actual: list | dict, expected: list | dict, *, return_list: bool = True
 ) -> list | dict:
     """Compare two lists using dictdiffer."""
     additions_and_changes = [change for change in dictdiffer.diff(actual, expected) if change[0] != "remove"]
+    additions_and_changes.extend(_bool_number_changes(actual, expected))
     if not additions_and_changes:
         return []
 
@@ -156,7 +173,12 @@ class ListDetail:  # pylint: disable=too-few-public-methods
     def find_by_key(self, desired: ElementDetail) -> ElementDetail | None:
         """Find an element by key."""
         for actual in self.elements:
-            if isinstance(desired.key, list):
+            if desired.scalar != actual.scalar:
+                continue
+            if desired.scalar:
+                if not _values_differ(actual.data, desired.data):
+                    return actual
+            elif isinstance(desired.key, list):
                 if set(desired.key).issubset(set(actual.key)):
                     return actual
             elif desired.key == actual.key:
@@ -164,11 +186,17 @@ class ListDetail:  # pylint: disable=too-few-public-methods
         return None
 
 
-def set_key_if_not_empty(dict_: JsonDict, key: str, value: Any) -> None:
-    """Update the dict if the value is valid."""
-    if not value:
-        return
-    dict_[key] = value
+def _values_differ(actual: Any, expected: Any) -> bool:
+    """Return True if two values differ, treating booleans as distinct from numbers."""
+    if isinstance(actual, bool) != isinstance(expected, bool):
+        return True
+    if isinstance(actual, list) and isinstance(expected, list):
+        return len(actual) != len(expected) or any(
+            _values_differ(act, exp) for act, exp in zip(actual, expected, strict=True)
+        )
+    if isinstance(actual, dict) and isinstance(expected, dict):
+        return actual.keys() != expected.keys() or any(_values_differ(actual[k], expected[k]) for k in expected)
+    return bool(expected != actual)
 
 
 def quoted_split(string_: str, separator=SEPARATOR_DOT) -> list[str]:
@@ -339,9 +367,6 @@ class Comparison:
 
     def __call__(self) -> Comparison:
         """Compare two flattened dictionaries and compute missing and different items."""
-        if self.flat_expected.items() <= self.flat_actual.items():
-            return self
-
         for key, expected_value in self.flat_expected.items():
             if key not in self.flat_actual:
                 self.missing_dict[key] = expected_value
@@ -349,7 +374,10 @@ class Comparison:
                 continue
 
             actual = self.flat_actual[key]
-            if isinstance(expected_value, list):
+            if not _values_differ(actual, expected_value):
+                continue
+
+            if isinstance(expected_value, list) and isinstance(actual, list):
                 list_keys = self.special_config.list_keys.value.get(key, "")
                 if SEPARATOR_DOT in list_keys:
                     parent_key, child_key = list_keys.rsplit(SEPARATOR_DOT, 1)
@@ -366,8 +394,8 @@ class Comparison:
                     actual_detail=ListDetail.from_data(actual, jmes_key),
                     expected_detail=ListDetail.from_data(expected_value, jmes_key),
                 )
-            elif expected_value != actual:
-                set_key_if_not_empty(self.diff_dict, key, expected_value)
+            else:
+                self.diff_dict[key] = expected_value
 
         return self
 
@@ -382,6 +410,8 @@ class Comparison:
             if not actual_element:
                 display.append(expected_element.data)
                 replace.append(expected_element.data)
+                continue
+            if actual_element.scalar:
                 continue
 
             if parent_key:
@@ -401,8 +431,8 @@ class Comparison:
                 replace[actual_element.index] = new_block
 
         if display:
-            set_key_if_not_empty(self.missing_dict, key, display)
-            set_key_if_not_empty(self.replace_dict, key, replace)
+            self.missing_dict[key] = display
+            self.replace_dict[key] = replace
 
     @staticmethod
     def _compare_children(
@@ -558,11 +588,8 @@ class TomlDoc(BaseDoc):
 def traverse_toml_tree(document: tomlkit.TOMLDocument, dictionary):
     """Traverse a TOML document recursively and change values, keeping its formatting and comments."""
     for key, value in dictionary.items():
-        if isinstance(value, (dict,)):
-            if key in document:
-                traverse_toml_tree(document[key], value)
-            else:
-                document[key] = value
+        if isinstance(value, dict) and key in document and isinstance(document[key], dict):
+            traverse_toml_tree(document[key], value)
         else:
             document[key] = value
 
@@ -661,9 +688,9 @@ def traverse_yaml_tree(yaml_obj: YamlObject, change: JsonDict):
                 yaml_obj.insert(last_pos, key, value)
             continue
 
-        if isinstance(value, dict):
+        if isinstance(value, dict) and isinstance(yaml_obj[key], dict):
             traverse_yaml_tree(yaml_obj[key], value)
-        elif isinstance(value, list):
+        elif isinstance(value, list) and isinstance(yaml_obj[key], list):
             for index, element in enumerate(value):
                 replace_or_add_list_element(yaml_obj, element, key, index)
         else:
