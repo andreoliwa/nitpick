@@ -159,3 +159,77 @@ def test_missing_different_values_any_toml(tmp_path):
         list = ["a", "b", "c"]
         """,
     )
+
+
+def test_falsy_values(tmp_path):
+    """Compare and autofix falsy values and bool/int mismatches in TOML files."""
+    ProjectMock(tmp_path).style("""
+        ["pyproject.toml".tool.mypy]
+        allow_redefinition = false
+        check_untyped_defs = false
+        zero_int = 0
+        zero_float = 0.0
+        empty_string = ""
+        int_for_bool = false
+        bool_for_int = 0
+
+        ["pyproject.toml".tool.other]
+        enabled = false
+        """).pyproject_toml(
+        """
+        [tool]
+        other = false
+
+        [tool.mypy]
+        allow_redefinition = false
+        check_untyped_defs = true  # keep comment
+        zero_int = 1
+        zero_float = 2.5
+        empty_string = "non-empty"
+        int_for_bool = 0
+        bool_for_int = false
+        """
+    ).api_check_then_fix(
+        Fuss(
+            True,
+            PYTHON_PYPROJECT_TOML,
+            TomlPlugin.violation_base_code + SharedViolations.DIFFERENT_VALUES.code,
+            " has different values. Use this:",
+            """
+            [tool.mypy]
+            check_untyped_defs = false
+            zero_int = 0
+            zero_float = 0.0
+            empty_string = ""
+            int_for_bool = false
+            bool_for_int = 0
+            """,
+        ),
+        Fuss(
+            True,
+            PYTHON_PYPROJECT_TOML,
+            TomlPlugin.violation_base_code + SharedViolations.MISSING_VALUES.code,
+            " has missing values:",
+            """
+            [tool.other]
+            enabled = false
+            """,
+        ),
+    ).assert_file_contents(
+        PYTHON_PYPROJECT_TOML,
+        """
+        [tool]
+
+        [tool.other]
+        enabled = false
+
+        [tool.mypy]
+        allow_redefinition = false
+        check_untyped_defs = false  # keep comment
+        zero_int = 0
+        zero_float = 0.0
+        empty_string = ""
+        int_for_bool = false
+        bool_for_int = 0
+        """,
+    ).api_check().assert_violations()
