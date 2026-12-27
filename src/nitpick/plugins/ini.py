@@ -16,6 +16,8 @@ from nitpick.violations import Fuss, ViolationEnum
 if TYPE_CHECKING:
     from collections.abc import Iterator
 
+    from configupdater import Option
+
     from nitpick.plugins.info import FileInfo
 
 COMMA_SEPARATED_VALUES = "comma_separated_values"
@@ -203,21 +205,116 @@ class IniPlugin(NitpickPlugin):
             elif diff_type == dictdiffer.ADD:
                 yield from self.show_missing_keys(section, values)
 
+    @property
+    def _comment_prefixes(self) -> tuple[str, ...]:
+        """Comment prefixes configured on the ConfigUpdater parser."""
+        return tuple(self.updater.syntax_options.get("comment_prefixes") or ())
+
+    def _is_comment_line(self, line: str) -> bool:
+        """Return True if a continuation line starts with an INI comment prefix."""
+        prefixes = self._comment_prefixes
+        return bool(prefixes) and line.lstrip().startswith(prefixes)
+
+    def _parse_comma_separated_values(self, raw_value: str, *, ignore_comments: bool) -> set[str]:
+        """Extract individual values from a single-line or multiline comma-separated string."""
+        lines = raw_value.splitlines()
+        if not lines:
+            return set()
+
+        # Line 0 is the text after the delimiter on the option line itself (never a full-line comment).
+        # Continuation lines (index 1+) may contain full-line comments retained by ConfigUpdater.
+        effective_lines = [lines[0]]
+        if ignore_comments:
+            effective_lines.extend(line for line in lines[1:] if not self._is_comment_line(line))
+        else:
+            effective_lines.extend(lines[1:])
+
+        return {item.strip() for line in effective_lines for item in line.split(",") if item.strip()}
+
+    def _find_last_value_line_index(self, lines: list[str], first_comment_idx: int) -> int | None:
+        """Return the index of the last non-blank, non-comment line, or None."""
+        for index in range(len(lines) - 1, -1, -1):
+            line = lines[index]
+            if not line.strip():
+                continue
+            if index >= first_comment_idx and self._is_comment_line(line):
+                continue
+            return index
+        return None
+
+    @staticmethod
+    def _detect_multiline_indent(cont_lines: list[str], preferred_line: str | None) -> str:
+        """Detect indentation for newly appended continuation lines."""
+        candidates = list(reversed(cont_lines))
+        if preferred_line is not None:
+            candidates.insert(0, preferred_line)
+        for line in candidates:
+            if line.strip():
+                leading = line[: len(line) - len(line.lstrip())]
+                if leading:
+                    return leading
+        return "    "
+
+    @staticmethod
+    def _append_single_line_csv(option: Option, raw_value: str, sorted_missing: list[str]) -> None:
+        """Append missing values to a single-line comma-separated INI option."""
+        joined = ",".join(sorted_missing)
+        stripped = raw_value.rstrip()
+        if not stripped:
+            option.value = joined
+        elif stripped.endswith(","):
+            option.value = f"{stripped}{joined}"
+        else:
+            option.value = f"{raw_value},{joined}"
+
+    def _append_multiline_csv(self, option: Option, raw_value: str, sorted_missing: list[str]) -> None:
+        """Append missing values to a multiline comma-separated INI option while preserving comments."""
+        raw_lines = raw_value.split("\n")
+        prepend_newline = raw_lines[0] == ""
+        cont_lines = [line.rstrip("\r\n") for line in option.lines[1:]] if len(option.lines) > 1 else raw_lines[1:]
+        lines = list(cont_lines) if prepend_newline else [raw_lines[0], *cont_lines]
+        first_comment_idx = 0 if prepend_newline else 1
+
+        last_val_idx = self._find_last_value_line_index(lines, first_comment_idx)
+        preferred_line = lines[last_val_idx] if last_val_idx is not None and last_val_idx >= first_comment_idx else None
+        indent = self._detect_multiline_indent(cont_lines, preferred_line)
+
+        trailing_comma = False
+        if last_val_idx is not None:
+            trailing_comma = lines[last_val_idx].rstrip().endswith(",")
+            if not trailing_comma:
+                lines[last_val_idx] = f"{lines[last_val_idx].rstrip()},"
+
+        lines.extend(
+            f"{indent}{value}{',' if trailing_comma or i < len(sorted_missing) - 1 else ''}"
+            for i, value in enumerate(sorted_missing)
+        )
+        option.set_values(lines, separator="\n", indent="", prepend_newline=prepend_newline)
+
+    def _append_comma_separated_values(self, option: Option, sorted_missing: list[str]) -> None:
+        """Append missing values to a single-line or multiline INI option while preserving comments."""
+        raw_value = option.value or ""
+        if "\n" not in raw_value:
+            self._append_single_line_csv(option, raw_value, sorted_missing)
+            return
+        self._append_multiline_csv(option, raw_value, sorted_missing)
+
     def enforce_comma_separated_values(self, section, key, raw_actual: Any, raw_expected: Any) -> Iterator[Fuss]:
         """Enforce sections and keys with comma-separated values.
 
         The values might contain spaces.
         """
-        actual_set = {s.strip() for s in raw_actual.split(",")}
-        expected_set = {s.strip() for s in raw_expected.split(",")}
+        actual_set = self._parse_comma_separated_values(raw_actual or "", ignore_comments=True)
+        expected_set = self._parse_comma_separated_values(raw_expected or "", ignore_comments=False)
         missing = expected_set - actual_set
         if not missing:
             return
 
-        joined_values = ",".join(sorted(missing))
+        sorted_missing = sorted(missing)
+        joined_values = ",".join(sorted_missing)
         value_to_append = f",{joined_values}"
         if self.autofix:
-            self.updater[section][key].value += value_to_append
+            self._append_comma_separated_values(self.updater[section][key], sorted_missing)
             self.dirty = True
         section_header = "" if section == TOP_SECTION else f"[{section}]\n"
         # TODO: test: top section with separated values in https://github.com/andreoliwa/nitpick/issues/271

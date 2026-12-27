@@ -512,3 +512,300 @@ def test_add_options_with_multiple_trailing_spaces(tmp_path):
         max-complexity = 10
         """,
     )
+
+
+def test_comma_separated_values_with_comments(tmp_path):
+    """Ignore comment lines in multiline comma-separated values (issue #484)."""
+    original_setup_cfg = """
+        [flake8]
+        # Disable some pydocstyle checks:
+        ignore =
+          D100,
+          D104,
+          D106,
+          D401,
+          X100,
+          # It's more obvious if a line starts from an operator, than it ends with it.
+          W503,
+          # W504,
+          RST303,
+          RST304,
+          DAR103,
+          DAR203,
+        """
+    ProjectMock(tmp_path).style(f"""
+        [nitpick.files."{PYTHON_SETUP_CFG}"]
+        comma_separated_values = ["flake8.ignore"]
+
+        ["{PYTHON_SETUP_CFG}".flake8]
+        ignore = "D100,D104,D401,W503,RST303,RST304,DAR103,DAR203"
+        """).setup_cfg(original_setup_cfg).api_check_then_fix().assert_file_contents(
+        PYTHON_SETUP_CFG, original_setup_cfg
+    )
+
+
+def test_comma_separated_values_comment_positions_and_prefixes(tmp_path):
+    """Ignore `#` and `;` full-line comments regardless of indentation or position."""
+    original_setup_cfg = """
+        [flake8]
+        ignore =
+          # Indented hash comment before first value, with comma
+          D100,
+        # Column-0 hash comment, with comma
+          W503,
+        ; Column-0 semicolon comment, with comma
+          D104,
+          ; Indented semicolon comment, with comma
+          D401,
+
+          # Comment after blank line
+          RST303
+          # Trailing indented comment, with comma
+        exclude = .git,
+          # Comment after value on key line
+          __pycache__,
+          ; Semicolon comment before last value
+          .venv
+        [theme]
+        colors = #fff, #000
+        """
+    ProjectMock(tmp_path).style(f"""
+        [nitpick.files."{PYTHON_SETUP_CFG}"]
+        comma_separated_values = ["flake8.ignore", "flake8.exclude", "theme.colors"]
+
+        ["{PYTHON_SETUP_CFG}".flake8]
+        ignore = "D100,D104,D401,W503,RST303"
+        exclude = ".git,__pycache__,.venv"
+
+        ["{PYTHON_SETUP_CFG}".theme]
+        colors = "#fff,#000"
+        """).setup_cfg(original_setup_cfg).api_check_then_fix().assert_file_contents(
+        PYTHON_SETUP_CFG, original_setup_cfg
+    )
+
+
+def test_comma_separated_values_commented_out_value_is_missing(tmp_path):
+    """Commented-out values are not treated as present and autofix preserves comments."""
+    ProjectMock(tmp_path).style(f"""
+        [nitpick.files."{PYTHON_SETUP_CFG}"]
+        comma_separated_values = ["flake8.ignore"]
+
+        ["{PYTHON_SETUP_CFG}".flake8]
+        ignore = "D100,D104,E203,W503"
+        """).setup_cfg(
+        """
+        [flake8]
+        ignore =
+          D100,
+          # W503, W504 are handled differently
+          ; E203,
+          D104,
+        """
+    ).api_check_then_fix(
+        Fuss(
+            True,
+            PYTHON_SETUP_CFG,
+            Violations.MISSING_VALUES_IN_LIST.code,
+            " has missing values in the 'ignore' key. Include those values:",
+            """
+            [flake8]
+            ignore = (...),E203,W503
+            """,
+        )
+    ).assert_file_contents(
+        PYTHON_SETUP_CFG,
+        """
+        [flake8]
+        ignore =
+          D100,
+          # W503, W504 are handled differently
+          ; E203,
+          D104,
+          E203,
+          W503,
+        """,
+    ).api_check().assert_violations()
+
+
+def test_comma_separated_values_autofix_multiline_edge_cases(tmp_path):
+    """Autofix multiline CSV options cleanly across trailing comments, col-0 comments, and comment-only lists."""
+    ProjectMock(tmp_path).style(f"""
+        [nitpick.files."{PYTHON_SETUP_CFG}"]
+        comma_separated_values = ["flake8.ignore", "flake8.select", "flake8.exclude"]
+
+        ["{PYTHON_SETUP_CFG}".flake8]
+        ignore = "D100,W503,E203"
+        select = "C,E,F"
+        exclude = ".git,build"
+        """).setup_cfg(
+        """
+        [flake8]
+        ignore =
+            D100,
+            # Middle comment, with comma
+            W503
+            # Trailing comment after last value
+        select =
+          C,
+        # Column-0 comment in middle
+          E,
+        exclude =
+          # Only a comment so far
+        """
+    ).api_check_then_fix(
+        Fuss(
+            True,
+            PYTHON_SETUP_CFG,
+            Violations.MISSING_VALUES_IN_LIST.code,
+            " has missing values in the 'ignore' key. Include those values:",
+            """
+            [flake8]
+            ignore = (...),E203
+            """,
+        ),
+        Fuss(
+            True,
+            PYTHON_SETUP_CFG,
+            Violations.MISSING_VALUES_IN_LIST.code,
+            " has missing values in the 'select' key. Include those values:",
+            """
+            [flake8]
+            select = (...),F
+            """,
+        ),
+        Fuss(
+            True,
+            PYTHON_SETUP_CFG,
+            Violations.MISSING_VALUES_IN_LIST.code,
+            " has missing values in the 'exclude' key. Include those values:",
+            """
+            [flake8]
+            exclude = (...),.git,build
+            """,
+        ),
+    ).assert_file_contents(
+        PYTHON_SETUP_CFG,
+        """
+        [flake8]
+        ignore =
+            D100,
+            # Middle comment, with comma
+            W503,
+            # Trailing comment after last value
+            E203
+        select =
+          C,
+        # Column-0 comment in middle
+          E,
+          F,
+        exclude =
+          # Only a comment so far
+          .git,
+          build
+        """,
+    ).api_check().assert_violations()
+
+
+def test_comma_separated_values_inline_comments_not_stripped(tmp_path):
+    """Inline comments remain part of the INI value, matching ConfigParser and ConfigUpdater defaults."""
+    ProjectMock(tmp_path).style(f"""
+        [nitpick.files."{PYTHON_SETUP_CFG}"]
+        comma_separated_values = ["flake8.ignore"]
+
+        ["{PYTHON_SETUP_CFG}".flake8]
+        ignore = "D100,W503"
+        """).setup_cfg(
+        """
+        [flake8]
+        ignore =
+          D100, # inline note after comma
+          W503 # inline note attached to value
+        """
+    ).api_check_then_fix(
+        Fuss(
+            True,
+            PYTHON_SETUP_CFG,
+            Violations.MISSING_VALUES_IN_LIST.code,
+            " has missing values in the 'ignore' key. Include those values:",
+            """
+            [flake8]
+            ignore = (...),W503
+            """,
+        )
+    ).assert_file_contents(
+        PYTHON_SETUP_CFG,
+        """
+        [flake8]
+        ignore =
+          D100, # inline note after comma
+          W503 # inline note attached to value,
+          W503
+        """,
+    ).api_check().assert_violations()
+
+
+def test_comma_separated_values_empty_and_trailing_comma_autofix(tmp_path):
+    """Autofix handles empty CSV options, single-line trailing commas, and blank lines before trailing comments."""
+    ProjectMock(tmp_path).style(f"""
+        [nitpick.files."{PYTHON_SETUP_CFG}"]
+        comma_separated_values = ["flake8.ignore", "flake8.exclude", "flake8.select"]
+
+        ["{PYTHON_SETUP_CFG}".flake8]
+        ignore = "D100,W503"
+        exclude = ".git,build"
+        select = "C,E,F"
+        """).setup_cfg(
+        """
+        [flake8]
+        ignore =
+        exclude = .git,
+        select =
+          C,
+
+          # trailing comment after blank line
+        """
+    ).api_check_then_fix(
+        Fuss(
+            True,
+            PYTHON_SETUP_CFG,
+            Violations.MISSING_VALUES_IN_LIST.code,
+            " has missing values in the 'ignore' key. Include those values:",
+            """
+            [flake8]
+            ignore = (...),D100,W503
+            """,
+        ),
+        Fuss(
+            True,
+            PYTHON_SETUP_CFG,
+            Violations.MISSING_VALUES_IN_LIST.code,
+            " has missing values in the 'exclude' key. Include those values:",
+            """
+            [flake8]
+            exclude = (...),build
+            """,
+        ),
+        Fuss(
+            True,
+            PYTHON_SETUP_CFG,
+            Violations.MISSING_VALUES_IN_LIST.code,
+            " has missing values in the 'select' key. Include those values:",
+            """
+            [flake8]
+            select = (...),E,F
+            """,
+        ),
+    ).assert_file_contents(
+        PYTHON_SETUP_CFG,
+        """
+        [flake8]
+        ignore = D100,W503
+        exclude = .git,build
+        select =
+          C,
+
+          # trailing comment after blank line
+          E,
+          F,
+        """,
+    ).api_check().assert_violations()
