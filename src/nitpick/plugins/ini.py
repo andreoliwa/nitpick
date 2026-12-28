@@ -220,6 +220,20 @@ class IniPlugin(NitpickPlugin):
                 last = index
         return {item.strip() for item in "\n".join(values).split(",")}, last
 
+    def _can_append_csv(self, option: Option, value: str) -> bool:
+        """Only edit a single option with unambiguous continuation lines."""
+        if "\n" in value or "\r" in value:
+            return False
+        lines = option.lines
+        prefixes = self.updater.syntax_options["comment_prefixes"]
+        # After a dedented comment ConfigUpdater can include the next option in these lines.
+        key_indent = len(lines[0]) - len(lines[0].lstrip())
+        for line in lines[1:]:
+            text = line.lstrip()
+            if text and not text.startswith(prefixes) and len(line) - len(text) <= key_indent:
+                return False
+        return True
+
     def _append_comma_separated_values(self, option: Option, missing: list[str], last: int | None) -> None:
         """Append to the original INI lines so the key keeps its indentation and delimiter."""
         raw = str(option)
@@ -261,10 +275,10 @@ class IniPlugin(NitpickPlugin):
             return
 
         value_to_append = "," + ",".join(missing)
-        # An embedded newline could introduce another option instead of one list item.
-        fixed = self.autofix and "\n" not in value_to_append and "\r" not in value_to_append
+        option = self.updater[section][key]
+        fixed = self.autofix and self._can_append_csv(option, value_to_append)
         if fixed:
-            self._append_comma_separated_values(self.updater[section][key], missing, last)
+            self._append_comma_separated_values(option, missing, last)
             self.dirty = True
         section_header = "" if section == TOP_SECTION else f"[{section}]\n"
         # TODO: test: top section with separated values in https://github.com/andreoliwa/nitpick/issues/271

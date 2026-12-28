@@ -572,6 +572,29 @@ def test_comma_separated_values_round_trip(tmp_path, original, required, missing
     assert path.read_bytes() == first_fix
 
 
+@pytest.mark.parametrize("required", ["C", "#fff"])
+def test_comma_separated_values_ambiguous_sibling(tmp_path, required):
+    """A less-indented comment can cause ConfigUpdater to include a sibling in the option."""
+    original = "[s]\n    items = A\n  # comment\n    other = keep\n"
+    ProjectMock(tmp_path).style(f"""
+        [nitpick.files."{PYTHON_SETUP_CFG}"]
+        comma_separated_values = ["s.items"]
+
+        ["{PYTHON_SETUP_CFG}".s]
+        items = "{required}"
+        """).setup_cfg(original).api_check_then_fix(
+        Fuss(
+            False,
+            PYTHON_SETUP_CFG,
+            Violations.MISSING_VALUES_IN_LIST.code,
+            " has missing values in the 'items' key. Include those values:",
+            f"[s]\nitems = (...),{required}",
+        )
+    ).assert_file_contents(
+        PYTHON_SETUP_CFG, original
+    )
+
+
 def test_comma_separated_values_multiline_item(tmp_path):
     """A newline inside a required item must not introduce a new INI option."""
     original = "[s]\nitems = A, B\nother = keep\n"
