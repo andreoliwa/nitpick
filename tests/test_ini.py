@@ -1,8 +1,9 @@
 """Test INI files."""
 
-from configparser import ParsingError
+from configparser import ConfigParser, ParsingError
 from unittest import mock
 
+import pytest
 from configupdater import ConfigUpdater
 
 from nitpick.constants import EDITOR_CONFIG, PYTHON_SETUP_CFG
@@ -511,6 +512,85 @@ def test_add_options_with_multiple_trailing_spaces(tmp_path):
         max-line-length = 100
         max-complexity = 10
         """,
+    )
+
+
+@pytest.mark.parametrize(
+    ("original", "required", "missing", "fixed"),
+    [
+        (
+            "  items =\n    A,\n    # hidden, C, note\n    B",
+            "A,B,C",
+            "C",
+            "  items =\n    A,\n    # hidden, C, note\n    B,\n    C",
+        ),
+        (
+            "items:  red,\n    # original\n    blue",
+            "red,blue,#fff,;sep",
+            "#fff,;sep",
+            "items:  red,\n    # original\n    blue,#fff,;sep",
+        ),
+        (
+            "  items =\n    red,\n    # original\n    blue,",
+            "red,blue,#fff,;sep",
+            "#fff,;sep",
+            "  items =\n    red,\n    # original\n    blue,#fff,;sep,",
+        ),
+        ("  items =\n    ; original", "#fff,;sep", "#fff,;sep", "  items = #fff,;sep\n    ; original"),
+        ("  items:A\n    B", "A,B", "A,B", "  items:A\n    B,\n    A,\n    B"),
+        ("  items=red", "red,blue", "blue", "  items=red,blue"),
+    ],
+)
+def test_comma_separated_values_round_trip(tmp_path, original, required, missing, fixed):
+    """Keep indented sibling options and literal values readable by ConfigParser across repeated fixes."""
+    sibling = "  other = keep" if original.startswith(" ") else "other = keep"
+    project = ProjectMock(tmp_path).style(f"""
+        [nitpick.files."{PYTHON_SETUP_CFG}"]
+        comma_separated_values = ["s.items"]
+
+        ["{PYTHON_SETUP_CFG}".s]
+        items = "{required}"
+        """).setup_cfg(f"[s]\n{original}\n{sibling}\n")
+    project.api_check_then_fix(
+        Fuss(
+            True,
+            PYTHON_SETUP_CFG,
+            Violations.MISSING_VALUES_IN_LIST.code,
+            " has missing values in the 'items' key. Include those values:",
+            f"[s]\nitems = (...),{missing}",
+        )
+    )
+
+    path = tmp_path / PYTHON_SETUP_CFG
+    parser = ConfigParser(interpolation=None)
+    parser.read(path)
+    assert parser["s"]["other"] == "keep"
+    assert set(required.split(",")) <= {item.strip() for item in parser["s"]["items"].split(",")}
+    assert path.read_text() == f"[s]\n{fixed}\n{sibling}\n"
+    first_fix = path.read_bytes()
+    project.api_check_then_fix()
+    assert path.read_bytes() == first_fix
+
+
+def test_comma_separated_values_multiline_item(tmp_path):
+    """A newline inside a required item must not introduce a new INI option."""
+    original = "[s]\nitems = A, B\nother = keep\n"
+    ProjectMock(tmp_path).style(f"""
+        [nitpick.files."{PYTHON_SETUP_CFG}"]
+        comma_separated_values = ["s.items"]
+
+        ["{PYTHON_SETUP_CFG}".s]
+        items = "A\\nB"
+        """).setup_cfg(original).api_check_then_fix(
+        Fuss(
+            False,
+            PYTHON_SETUP_CFG,
+            Violations.MISSING_VALUES_IN_LIST.code,
+            " has missing values in the 'items' key. Include those values:",
+            "[s]\nitems = (...),A\nB",
+        )
+    ).assert_file_contents(
+        PYTHON_SETUP_CFG, original
     )
 
 
