@@ -46,11 +46,13 @@ jobs:
             os: ubuntu-latest
           - name: test-windows
             os: windows-latest
-          - name: test-macos
-            os: macos-latest
-            # The macOS arm64 runner pool is often short on capacity, and the job is canceled while queued.
-            # Do not let a missing runner fail ci-gate.
-            allow-failure: true
+          # Disabled: the macOS arm64 runner pool is often short on capacity.
+          # GitHub cancels the queued job after 15 minutes, and continue-on-error does not cover that,
+          # so ci-gate still failed. In the last 40 runs, 8 were canceled this way and only 1 was a real failure.
+          # Uncomment when the runners are reliable again.
+          # - name: test-macos
+          #   os: macos-latest
+          #   allow-failure: true
     runs-on: ${{ matrix.os }}
     continue-on-error: ${{ matrix.allow-failure == true }}
     env:
