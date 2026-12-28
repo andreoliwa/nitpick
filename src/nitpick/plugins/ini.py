@@ -253,9 +253,12 @@ class IniPlugin(NitpickPlugin):
             if trailing_comma and len(lines) > 1:
                 lines[last or 0] += ","
         else:
-            # For a comment-only list, follow the indentation of the comment.
+            # A comment can be less indented than a valid continuation line.
             sample = lines[last or -1]
             indent = sample[: len(sample) - len(sample.lstrip())]
+            key_indent = lines[0][: len(lines[0]) - len(lines[0].lstrip())]
+            if len(indent) <= len(key_indent):
+                indent = key_indent + "    "
             lines.extend(f"{indent}{value}," for value in missing)
             if not trailing_comma:
                 lines[-1] = lines[-1].removesuffix(",")

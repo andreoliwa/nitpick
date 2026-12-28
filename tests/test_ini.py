@@ -539,6 +539,12 @@ def test_add_options_with_multiple_trailing_spaces(tmp_path):
         ("  items =\n    ; original", "#fff,;sep", "#fff,;sep", "  items = #fff,;sep\n    ; original"),
         ("  items:A\n    B", "A,B", "A,B", "  items:A\n    B,\n    A,\n    B"),
         ("  items=red", "red,blue", "blue", "  items=red,blue"),
+        (
+            "    items = A\n  # first\n    # second",
+            "A,C",
+            "C",
+            "    items = A,\n  # first\n    # second\n        C",
+        ),
     ],
 )
 def test_comma_separated_values_round_trip(tmp_path, original, required, missing, fixed):
