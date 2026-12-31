@@ -43,8 +43,6 @@ GitHub URL scheme (`github://` or `gh://`) pinned to a specific version:
 ```toml
 [tool.nitpick]
 style = "github://andreoliwa/nitpick@v0.38.1/nitpick-style.toml"
-# or
-style = "gh://andreoliwa/nitpick@v0.38.1/nitpick-style.toml"
 ```
 
 The `@` syntax is used to get a Git reference (commit, tag, branch). It is similar to the syntax used by `pip` and `pipx`:
@@ -52,18 +50,22 @@ The `@` syntax is used to get a Git reference (commit, tag, branch). It is simil
 - [pip install - VCS Support - Git](https://pip.pypa.io/en/stable/topics/vcs-support/#git);
 - [pypa/pipx: Installing from Source Control](https://pypa.github.io/pipx/#installing-from-source-control).
 
-If no Git reference is provided, the default GitHub branch will be used (for Nitpick, it's `develop`):
+If the branch name contains a slash, encode it as `%2F`. For example, write `@release%2Fv1.0` for the branch `release/v1.0`.
+
+For a style in a subfolder, append the path from the repository root and keep the slashes in the path.
+For example, to load Nitpick's Black style from `src/nitpick/resources/python/`:
 
 ```toml
 [tool.nitpick]
-style = "github://andreoliwa/nitpick/nitpick-style.toml"
-# or
-style = "gh://andreoliwa/nitpick/nitpick-style.toml"
+style = "github://andreoliwa/nitpick@v0.38.1/src/nitpick/resources/python/black.toml"
+```
 
-# It has the same effect as providing the default branch explicitly:
-style = "github://andreoliwa/nitpick@develop/nitpick-style.toml"
-# or
-style = "gh://andreoliwa/nitpick@develop/nitpick-style.toml"
+To use the repository's default branch, omit the `@ref` and keep the same path.
+The shorter `gh://` scheme works with or without a Git reference.
+
+```toml
+[tool.nitpick]
+style = "gh://andreoliwa/nitpick/src/nitpick/resources/python/black.toml"
 ```
 
 A regular GitHub URL also works. The corresponding raw URL will be used.
