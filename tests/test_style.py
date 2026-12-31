@@ -875,6 +875,13 @@ def test_always_fetch_github_raw_url(style_url, tmp_path):
             "master",
             "@master",
         ),
+        (
+            "github://andreoliwa/nitpick@release%2Fv1.0/src/nitpick/__init__.py",
+            "https://github.com/andreoliwa/nitpick/blob/release%2Fv1.0/src/nitpick/__init__.py",
+            "release/v1.0",
+            "release%2Fv1.0",
+            "@release%2Fv1.0",
+        ),
     ],
 )
 def test_parsing_github_urls(original_url, expected_url, git_reference, raw_git_reference, at_reference):
