@@ -63,6 +63,14 @@ class IniPlugin(NitpickPlugin):
         self.updater = ConfigUpdater()
         self.comma_separated_values = set(self.nitpick_file_dict.get(COMMA_SEPARATED_VALUES, []))
 
+        # Use the same CSV string when comparing an existing option or creating a missing one.
+        self.expected_config = self.expected_config.copy()
+        for section_key in self.comma_separated_values:
+            section, key = section_key.split(SECTION_SEPARATOR)
+            options = self.expected_config.get(section)
+            if isinstance(options, dict) and isinstance(options.get(key), list):
+                self.expected_config[section] = {**options, key: ",".join(map(str, options[key]))}
+
         if not self.needs_top_section:
             return
         if all(isinstance(v, dict) for v in self.expected_config.values()):
