@@ -356,6 +356,35 @@ def test_relative_style_on_urls(tmp_path):
     )
 
 
+@pytest.mark.parametrize(
+    ("endpoint", "style_path", "request_path"),
+    [
+        ("dev.azure.com/org/project/_apis/sourceProviders/Git/filecontents", "nitpick/team.toml", "filecontents"),
+        ("dev.azure.com/org/project/_apis/sourceProviders/Git/filecontents", "nitpick%2Fteam.toml", "filecontents"),
+        ("dev.azure.com/org/project/style", "nitpick/team.toml", "style.toml"),
+        ("example.com/filecontents", "nitpick/team.toml", "filecontents.toml"),
+    ],
+)
+@responses.activate
+def test_remote_style_path_in_query(tmp_path, endpoint, style_path, request_path):
+    """Only the Azure file contents API takes the style path from the query."""
+    url = f"https://{endpoint}?repository=my_repo&path={style_path}&api-version=7.1-preview.1"
+    expected = f"https://{endpoint.rsplit('/', 1)[0]}/{request_path}"
+    params = {"repository": "my_repo", "path": "nitpick/team.toml", "api-version": "7.1-preview.1"}
+    responses.add(
+        responses.GET,
+        expected,
+        '["pyproject.toml".tool.black]\nline-length = 100',
+        match=[responses.matchers.query_param_matcher(params)],
+    )
+    ProjectMock(tmp_path).pyproject_toml(
+        f'[tool.nitpick]\nstyle = "{url}"\n[tool.black]\nline-length = 80'
+    ).api_check().assert_violations(
+        Fuss(False, PYTHON_PYPROJECT_TOML, 319, " has different values. Use this:", "[tool.black]\nline-length = 100")
+    )
+    assert len(responses.calls) == 1
+
+
 @responses.activate
 def test_local_style_should_override_settings(tmp_path):
     """Don't build relative URLs from local file names (starting with "./")."""
