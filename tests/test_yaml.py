@@ -4,6 +4,7 @@ import warnings
 
 import pytest
 
+from nitpick.core import ToolNitpickSectionSchema
 from nitpick.plugins.yaml import YamlPlugin
 from nitpick.violations import Fuss, SharedViolations
 from tests.helpers import ProjectMock, filter_desired_warning
@@ -141,6 +142,44 @@ def test_suggest_initial_contents(tmp_path, datadir):
             expected_yaml,
         )
     ).assert_file_contents(filename, expected_yaml).api_check().assert_violations()
+
+
+def test_tab_width_for_new_yaml(tmp_path):
+    """Indent the preview and the fix like Prettier with tabWidth=4."""
+    filename = ".pre-commit-config.yaml"
+    project = ProjectMock(tmp_path).pyproject_toml('[tool.nitpick]\nstyle = "nitpick-style.toml"\ntab-width = 4')
+    expected = "repos:\n    - repo: local\n      hooks:\n          - id: sample\n"
+    project.style(
+        f'[["{filename}".repos]]\nrepo = "local"\n[["{filename}".repos.hooks]]\nid = "sample"'
+    ).api_check_then_fix(
+        Fuss(
+            True,
+            filename,
+            SharedViolations.CREATE_FILE_WITH_SUGGESTION.code + YamlPlugin.violation_base_code,
+            " was not found. Create it with this content:",
+            expected,
+        )
+    ).assert_file_contents(
+        filename, expected
+    ).api_check().assert_violations()
+
+
+def test_tab_width_for_existing_yaml(tmp_path):
+    """Keep the document marker and quoted strings while applying an actual fix."""
+    filename = "settings.yaml"
+    project = ProjectMock(tmp_path).pyproject_toml('[tool.nitpick]\nstyle = "nitpick-style.toml"\ntab-width = 4')
+    project.save_file(filename, '---\nroot:\n  name: "sample"\n  enabled: false\n')
+    project.style(f'["{filename}".root]\nenabled = true').api_fix(filename)
+    expected = '---\nroot:\n    name: "sample"\n    enabled: true\n'
+    assert project.read_file(filename) == expected
+    project.api_fix(filename).assert_violations()
+    assert project.read_file(filename) == expected
+
+
+@pytest.mark.parametrize("width", [0, -1, 10, True, "4", 2.5])
+def test_reject_invalid_tab_width(width):
+    """YAML block scalar indentation indicators are single digits from 1 to 9."""
+    assert "tab-width" in ToolNitpickSectionSchema().validate({"tab-width": width})
 
 
 def test_missing_different_values(tmp_path, datadir):

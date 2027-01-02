@@ -15,6 +15,8 @@ import tomlkit
 from autorepr import autorepr
 from identify import identify
 from loguru import logger
+from marshmallow.fields import Integer
+from marshmallow.validate import Range
 from marshmallow_polyfield import PolyField
 from more_itertools import always_iterable
 from packaging.version import parse as parse_version
@@ -216,6 +218,7 @@ class ToolNitpickSectionSchema(BaseNitpickSchema):
     style = PolyField(deserialization_schema_selector=fields.string_or_list_field)
     cache = fields.NonEmptyString()
     ignore_styles = fields.List(fields.NonEmptyString())
+    tab_width = Integer(data_key="tab-width", strict=True, validate=Range(min=1, max=9))
 
 
 @dataclass
@@ -241,6 +244,7 @@ class Project:
     def __init__(self, root: PathOrStr | None = None) -> None:
         self._chosen_root = root
 
+        self.yaml_tab_width = 2
         self.style_dict: JsonDict = {}
         self.nitpick_section: JsonDict = {}
         self.nitpick_files_section: JsonDict = {}
@@ -331,6 +335,7 @@ class Project:
     def merge_styles(self, offline: bool) -> Iterator[Fuss]:
         """Merge one or multiple style files."""
         config = self.read_configuration()
+        self.yaml_tab_width = config.table.get("tab-width", 2)
         style = StyleManager(self, offline, config.cache)
         base = config.file.expanduser().resolve().as_uri()
         style_errors = list(style.find_initial_styles(list(always_iterable(config.styles)), base))

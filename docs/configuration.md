@@ -32,6 +32,20 @@ style = "/path/to/your-style-file.toml"
 
 You can set `style` with any local file or URL.
 
+## YAML indentation
+
+Use `tab-width` to set the number of spaces per indentation level in YAML files, including
+`.pre-commit-config.yaml`. The default is 2. This example matches Prettier with `tabWidth` set to 4.
+
+```toml
+[tool.nitpick]
+style = "nitpick-style.toml"
+tab-width = 4
+```
+
+Choose an integer from 1 to 9. Nitpick uses this width for suggestions, new YAML files and fixes.
+It does not rewrite a file just to change its indentation.
+
 ## Remote style
 
 Use the URL of the remote file.

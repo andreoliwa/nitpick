@@ -602,10 +602,12 @@ class SensibleYAML(YAML):
 
     def __init__(self) -> None:
         super().__init__()
-        self.map_indent = 2
-        self.sequence_indent = 4
-        self.sequence_dash_offset = 2
+        self.set_tab_width(2)
         self.preserve_quotes = True
+
+    def set_tab_width(self, width: int) -> None:
+        """Indent the dash with the mapping and leave two columns for the dash and space."""
+        self.indent(mapping=width, sequence=width + 2, offset=width)
 
     def loads(self, string: str):
         """Load YAML from a string... that unusual use case in a world of files only."""
