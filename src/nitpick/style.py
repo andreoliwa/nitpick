@@ -692,6 +692,16 @@ class HttpFetcher(StyleFetcher):
 
     protocols: tuple[str, ...] = (Scheme.HTTP, Scheme.HTTPS)  # type: ignore[assignment]
 
+    def _normalize_url_path(self, url: furl) -> furl:
+        """Keep the Azure DevOps endpoint intact when the query already names the style file."""
+        if (
+            url.host == "dev.azure.com"
+            and url.path.segments[-1].lower() == "filecontents"
+            and (url.args.get("path") or "").endswith(TOML_EXTENSION)
+        ):
+            return url
+        return super()._normalize_url_path(url)
+
     def fetch(self, url: furl) -> str:
         """Fetch the style from a web location."""
         try:
