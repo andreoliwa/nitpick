@@ -76,6 +76,7 @@ A directory is considered a root dir if it contains one of the following files:
 - `pyproject.toml`
 - `setup.py`
 - `setup.cfg`
+- `.flake8` ([flake8](https://github.com/PyCQA/flake8))
 - `requirements*.txt`
 - `Pipfile` ([Pipenv](https://github.com/pypa/pipenv))
 - `tox.ini` ([tox](https://github.com/tox-dev/tox))

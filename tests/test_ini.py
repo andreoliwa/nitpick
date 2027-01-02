@@ -53,6 +53,30 @@ def test_comma_separated_keys_on_style_file(tmp_path):
     )
 
 
+def test_flake8_comma_separated_values(tmp_path):
+    """Write a TOML array as CSV and keep local Flake8 values when adding missing names."""
+    project = ProjectMock(tmp_path).style("""
+        [nitpick.files.".flake8"]
+        comma_separated_values = ["flake8.ignore-names"]
+
+        [".flake8".flake8]
+        ignore-names = ["closeEvent", "paintEvent"]
+        """)
+    project.api_fix().assert_file_contents(".flake8", "[flake8]\nignore-names = closeEvent,paintEvent\n")
+    project.save_file(".flake8", "[flake8]\nignore-names = localName,closeEvent").api_check_then_fix(
+        Fuss(
+            True,
+            ".flake8",
+            Violations.MISSING_VALUES_IN_LIST.code,
+            " has missing values in the 'ignore-names' key. Include those values:",
+            "[flake8]\nignore-names = (...),paintEvent",
+        )
+    ).assert_file_contents(".flake8", "[flake8]\nignore-names = localName,closeEvent,paintEvent\n")
+    project.cli_run()
+    project.flake8().assert_no_errors()
+    project.flake8(offline=True).assert_no_errors()
+
+
 def test_suggest_initial_contents(tmp_path):
     """Suggest contents when INI files do not exist."""
     expected_setup_cfg = """

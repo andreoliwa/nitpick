@@ -41,7 +41,7 @@ Multiple files can be configured as above. The message is optional.
 
 ### Comma separated values
 
-On `setup.cfg`, some keys are lists of multiple values separated by commas, like `flake8.ignore`.
+In `setup.cfg` and `.flake8`, keys such as `flake8.ignore` can hold comma-separated values.
 
 On the style file, it's possible to indicate which key/value pairs should be treated as multiple values instead of an exact string. Multiple keys can be added.
 
@@ -49,6 +49,8 @@ On the style file, it's possible to indicate which key/value pairs should be tre
 [nitpick.files."setup.cfg"]
 comma_separated_values = ["flake8.ignore", "isort.some_key", "another_section.another_key"]
 ```
+
+For a listed key, the style can use a comma-separated string or a TOML array. Nitpick adds missing values and keeps any extras already in the file.
 
 ## \[nitpick.styles\]
 
