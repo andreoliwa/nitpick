@@ -11,6 +11,7 @@ import abc
 import json
 import re
 import shlex
+from copy import deepcopy
 from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TypeVar, cast
@@ -23,6 +24,7 @@ from attr import define  # type: ignore[attr-defined]
 from autorepr import autorepr
 from flatten_dict import flatten, unflatten
 from ruamel.yaml import YAML, RoundTripRepresenter, StringIO
+from ruamel.yaml.comments import CommentedSeq
 from sortedcontainers import SortedDict
 from tomlkit import items
 
@@ -157,7 +159,7 @@ class ElementDetail:  # pylint: disable=too-few-public-methods
 
 
 @define
-class ListDetail:  # pylint: disable=too-few-public-methods
+class ListDetail:
     """Detailed info about a list."""
 
     data: ListOrCommentedSeq
@@ -170,6 +172,30 @@ class ListDetail:  # pylint: disable=too-few-public-methods
             data=data, elements=[ElementDetail.from_data(index, data, jmes_key) for index, data in enumerate(data)]
         )
 
+    def child_matches(self, desired: ElementDetail, parent_key: str, child_key: str) -> list[_ChildMatch]:
+        """Find all positions sharing each child key, including already correct occurrences."""
+        parents = [
+            block for block in self.elements if isinstance(block.key, list) and set(desired.key).issubset(block.key)
+        ]
+        # Prefer the named repo when IDs collide, but allow mirrors with different URLs.
+        repo = desired.cast_to_dict.get("repo")
+        preferred = [block for block in parents if repo and block.cast_to_dict.get("repo") == repo]
+        matches = []
+        for child in desired.cast_to_dict[parent_key]:
+            slots = [
+                (block.index, j)
+                for block in preferred or parents
+                for j, item in enumerate(block.cast_to_dict[parent_key])
+                if isinstance(item, dict) and item.get(child_key) == child[child_key]
+            ]
+            if not slots:
+                return []
+            compatible = [
+                (i, j) for i, j in slots if not compare_lists_with_dictdiffer([self.data[i][parent_key][j]], [child])
+            ]
+            matches.append(_ChildMatch(desired, child, slots, compatible))
+        return matches
+
     def find_by_key(self, desired: ElementDetail) -> ElementDetail | None:
         """Find an element by key."""
         for actual in self.elements:
@@ -178,12 +204,46 @@ class ListDetail:  # pylint: disable=too-few-public-methods
             if desired.scalar:
                 if not _values_differ(actual.data, desired.data):
                     return actual
-            elif isinstance(desired.key, list):
-                if set(desired.key).issubset(set(actual.key)):
-                    return actual
             elif desired.key == actual.key:
                 return actual
         return None
+
+
+@define
+class _ChildMatch:
+    """One desired nested item and the positions with its key, e.g. a hook ID."""
+
+    parent: ElementDetail
+    child: JsonDict
+    slots: list[tuple[int, int]]
+    compatible: list[tuple[int, int]]
+
+    def reserve(self, taken: dict[tuple[int, int], _ChildMatch], seen: set[tuple[int, int]]) -> bool:
+        """Move an earlier match if a more specific rule needs its position."""
+        for slot in self.compatible:
+            if slot not in taken:
+                taken[slot] = self
+                return True
+        for slot in self.compatible:
+            if slot in seen:
+                continue
+            seen.add(slot)
+            if taken[slot].reserve(taken, seen):
+                taken[slot] = self
+                return True
+        return False
+
+    def apply(self, blocks: ListOrCommentedSeq, key: str, taken: dict[tuple[int, int], _ChildMatch]) -> None:
+        """Update an unused occurrence, or add a new one when all matches are taken."""
+        for i, j in self.slots:
+            if (i, j) not in taken:
+                taken[i, j] = self
+                updated = blocks[i][key][j].copy()
+                updated.update(self.child)
+                blocks[i][key][j] = updated
+                return
+        first_parent, _ = self.slots[0]
+        blocks[first_parent][key].append(self.child)
 
 
 def _values_differ(actual: Any, expected: Any) -> bool:
@@ -403,6 +463,13 @@ class Comparison:
         self, key: str, parent_key: str, child_key: str, actual_detail: ListDetail, expected_detail: ListDetail
     ) -> None:
         """Compare list elements by their keys or hashes."""
+        if parent_key and all(
+            isinstance(item.key, list) and len(item.key) == len(item.cast_to_dict.get(parent_key, []))
+            for item in expected_detail.elements
+        ):
+            self._compare_children(key, parent_key, child_key, actual_detail, expected_detail)
+            return
+
         display = []
         replace = actual_detail.data.copy()
         for expected_element in expected_detail.elements:
@@ -412,13 +479,6 @@ class Comparison:
                 replace.append(expected_element.data)
                 continue
             if actual_element.scalar:
-                continue
-
-            if parent_key:
-                new_block: JsonDict = self._compare_children(parent_key, child_key, actual_element, expected_element)
-                if new_block:
-                    display.append(expected_element.data)
-                    replace[actual_element.index] = new_block
                 continue
 
             diff = compare_lists_with_dictdiffer(
@@ -434,32 +494,30 @@ class Comparison:
             self.missing_dict[key] = display
             self.replace_dict[key] = replace
 
-    @staticmethod
-    def _compare_children(
-        parent_key: str, child_key: str, actual_element: ElementDetail, expected_element: ElementDetail
-    ) -> JsonDict:
-        """Compare children of a JSON dict, return only the inner difference.
+    def _compare_children(  # pylint: disable=too-many-arguments,too-many-positional-arguments
+        self, key: str, parent_key: str, child_key: str, actual_detail: ListDetail, expected_detail: ListDetail
+    ) -> None:
+        """Reserve matching children across blocks before assigning any replacements."""
+        replace = deepcopy(actual_detail.data)
+        missing: dict[int, JsonDict] = {}
+        taken: dict[tuple[int, int], _ChildMatch] = {}
+        pending: list[_ChildMatch] = []
+        for expected in expected_detail.elements:
+            matches = actual_detail.child_matches(expected, parent_key, child_key)
+            if not matches:
+                missing[expected.index] = expected.cast_to_dict
+                replace.append(expected.data)
+                continue
+            pending.extend(match for match in matches if not match.reserve(taken, set()))
 
-        E.g.: a pre-commit hook ID with different args will return a JSON only with the specific hook,
-        not with all the hooks of the parent repo.
-        """
-        new_nested_block: JsonDict = {}
-        jmes_nested = f"{parent_key}[?{child_key}=='{expected_element.key[0]}']"
-        actual_nested = search_json(actual_element.data, jmes_nested, [])
-        expected_nested = search_json(expected_element.data, jmes_nested, [{}])
-        diff_nested = compare_lists_with_dictdiffer(actual_nested, expected_nested, return_list=True)
-        if diff_nested:
-            actual_data = cast("JsonDict", actual_element.data)
-            expected_data = cast("JsonDict", expected_element.data)
-            # TODO: fix: set value deep down the tree (try dpath-python). parent_key = 'regions[].cities[].people'
-            expected_data[parent_key] = diff_nested
+        for match in pending:
+            block = missing.setdefault(match.parent.index, {**match.parent.cast_to_dict, parent_key: []})
+            block[parent_key].append(match.child)
+            match.apply(replace, parent_key, taken)
 
-            new_nested_block = actual_data.copy()
-            for nested_index, obj in enumerate(actual_data[parent_key]):
-                if obj == actual_nested[0]:
-                    new_nested_block[parent_key][nested_index] = diff_nested[0]
-                    break
-        return new_nested_block
+        if missing:
+            self.missing_dict[key] = [missing[index] for index in sorted(missing)]
+            self.replace_dict[key] = replace
 
 
 class BaseDoc(metaclass=abc.ABCMeta):
@@ -688,7 +746,10 @@ def traverse_yaml_tree(yaml_obj: YamlObject, change: JsonDict):
                 yaml_obj.insert(last_pos, key, value)
             continue
 
-        if isinstance(value, dict) and isinstance(yaml_obj[key], dict):
+        if isinstance(value, CommentedSeq):
+            # The nested list already contains the unchanged items and their comments.
+            yaml_obj[key] = value
+        elif isinstance(value, dict) and isinstance(yaml_obj[key], dict):
             traverse_yaml_tree(yaml_obj[key], value)
         elif isinstance(value, list) and isinstance(yaml_obj[key], list):
             for index, element in enumerate(value):
