@@ -213,6 +213,11 @@ class ToolNitpickSectionSchema(BaseNitpickSchema):
 
     error_messages = {"unknown": help_message("Unknown configuration", "configuration.html")}  # noqa: RUF012
 
+    file_types = fields.Dict(
+        keys=fields.NonEmptyString(),
+        values=fields.String(validate=fields.validate_file_type),
+        data_key="file-types",
+    )
     style = PolyField(deserialization_schema_selector=fields.string_or_list_field)
     cache = fields.NonEmptyString()
     ignore_styles = fields.List(fields.NonEmptyString())
@@ -244,6 +249,7 @@ class Project:
         self.style_dict: JsonDict = {}
         self.nitpick_section: JsonDict = {}
         self.nitpick_files_section: JsonDict = {}
+        self.file_types: dict[str, str] = {}
 
     @property
     def root(self) -> Path:
@@ -317,6 +323,7 @@ class Project:
                 )
             )
 
+        self.file_types = table.get("file-types", {})
         existing_styles: items.Array = table.get(CONFIG_KEY_STYLE)
         if existing_styles is None:
             existing_styles = tomlkit.array()

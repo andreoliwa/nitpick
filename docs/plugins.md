@@ -12,6 +12,38 @@ Below are the currently included plugins.
 
 Enforce configurations and autofix INI files.
 
+Nitpick uses [identify](https://github.com/pre-commit/identify) to select plugins.
+This plugin handles files tagged `ini` or `editorconfig`. If Nitpick reports an
+unknown section, check the tags from the project root in the same environment
+that runs Nitpick.
+
+```sh
+identify-cli .isort.cfg
+```
+
+For a file that does not exist yet, Nitpick checks just the file name. You can
+check the same tags before creating it.
+
+```sh
+python -c "from identify import identify; print(identify.tags_from_filename('.isort.cfg'))"
+```
+
+A file can contain valid INI syntax and still be tagged only as text. For a
+custom name, select the file type in your project's `pyproject.toml`.
+
+```toml
+[tool.nitpick.file-types]
+".importlinter" = "ini"
+```
+
+Use the exact project-relative path from the style. A mapping selects one
+file type for that path, even before the file exists. Other paths keep their
+detected tags. The supported values are `ini`, `editorconfig`, `json`, `toml`,
+`yaml` and `text`.
+
+For a standard file name, check your installed version of `identify` and
+[report missing tags upstream](https://github.com/pre-commit/identify/issues).
+
 Examples of `.ini` files handled by this plugin:
 
 - [setup.cfg](https://setuptools.pypa.io/en/latest/setuptools.html#setup-cfg-only-projects)
