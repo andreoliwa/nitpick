@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from itertools import chain
+from collections import Counter
+from dataclasses import replace
 from typing import TYPE_CHECKING, ClassVar, cast
 
 from nitpick.blender import Comparison, YamlDoc, traverse_yaml_tree
@@ -27,6 +28,26 @@ KEY_REPO = "repo"
 KEY_REPOS = "repos"
 KEY_YAML = "yaml"
 # keep-sorted end
+
+
+def _hook_dependencies(config: JsonDict) -> dict[tuple[int, int, str], Counter[str]]:
+    """Keep repeated hook IDs distinct by their positions in the replacement plan."""
+
+    def mappings(parent: object, key: str) -> Iterator[tuple[int, JsonDict]]:
+        items = parent.get(key) if isinstance(parent, dict) else None
+        if isinstance(items, list):
+            for index, item in enumerate(items):
+                if isinstance(item, dict):
+                    yield index, item
+
+    counts = {}
+    for repo_index, repo in mappings(config, KEY_REPOS):
+        for hook_index, hook in mappings(repo, KEY_HOOKS):
+            hook_id = hook.get(KEY_ID)
+            deps = hook.get("additional_dependencies")
+            if isinstance(hook_id, str) and isinstance(deps, list) and all(isinstance(dep, str) for dep in deps):
+                counts[repo_index, hook_index, hook_id] = Counter(deps)
+    return counts
 
 
 class YamlPlugin(NitpickPlugin):
@@ -74,19 +95,35 @@ class YamlPlugin(NitpickPlugin):
             return
 
         yaml_doc = YamlDoc(path=self.file_path)
-        comparison = Comparison(yaml_doc, self._remove_yaml_subkey(self.expected_config), self.special_config)()
+        comparison = Comparison(yaml_doc, self._remove_yaml_subkey(self.expected_config), self.special_config)
+        # Comparing nested lists can replace hooks in the loaded YAML object.
+        original = {}
+        list_keys = comparison.special_config.list_keys.value
+        if self.filename == PRE_COMMIT_CONFIG_YAML and list_keys.get(KEY_REPOS) == "hooks.id":
+            original = _hook_dependencies(yaml_doc.as_object)
+        comparison()
         if not comparison.has_changes:
             return
 
-        yield from chain(
-            self.report(SharedViolations.DIFFERENT_VALUES, yaml_doc.as_object, cast("YamlDoc", comparison.diff)),
-            self.report(
-                SharedViolations.MISSING_VALUES,
-                yaml_doc.as_object,
-                cast("YamlDoc", comparison.missing),
-                cast("YamlDoc", comparison.replace),
-            ),
-        )
+        removals = []
+        if original:
+            for position, required in _hook_dependencies(comparison.replace_dict).items():
+                current = original.get(position)
+                if current and current > required:
+                    _, _, hook_id = position
+                    extras = ", ".join(map(repr, (current - required).elements()))
+                    removals.append(
+                        f"Remove extra entries ({extras}) from additional_dependencies for hook {hook_id!r}."
+                    )
+
+        yield from self.report(SharedViolations.DIFFERENT_VALUES, yaml_doc.as_object, cast("YamlDoc", comparison.diff))
+        for fuss in self.report(
+            SharedViolations.MISSING_VALUES,
+            yaml_doc.as_object,
+            cast("YamlDoc", comparison.missing),
+            cast("YamlDoc", comparison.replace),
+        ):
+            yield replace(fuss, message=f" {' '.join(removals)} Use this:") if removals else fuss
         if self.autofix and self.dirty:
             yaml_doc.updater.dump(yaml_doc.as_object, self.file_path)
 

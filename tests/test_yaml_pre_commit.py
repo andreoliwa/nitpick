@@ -1,5 +1,7 @@
 """Test .pre-commit-config.yaml."""
 
+import pytest
+
 from nitpick.constants import PRE_COMMIT_CONFIG_YAML
 from nitpick.plugins.yaml import YamlPlugin
 from nitpick.violations import Fuss, SharedViolations
@@ -115,6 +117,64 @@ def test_repo_with_missing_key_value_pairs(tmp_path, datadir):
         )
     ).assert_file_contents(
         PRE_COMMIT_CONFIG_YAML, datadir / "hook-args-add.yaml"
+    ).api_check().assert_violations()
+
+
+@pytest.mark.parametrize(
+    ("dependencies", "message"),
+    [
+        (
+            "flake8-isort, flake8-mypy, flake8-polyfill",
+            " Remove extra entries ('flake8-mypy') from additional_dependencies for hook 'flake8'. Use this:",
+        ),
+        (
+            "flake8-mypy, flake8-isort, yesqa, flake8-polyfill",
+            " Remove extra entries ('flake8-mypy', 'yesqa') from additional_dependencies for hook 'flake8'. Use this:",
+        ),
+        ("flake8-polyfill, flake8-isort", " has missing values:"),
+        ("flake8-isort", " has missing values:"),
+        ("flake8-isort, flake8-mypy", " has missing values:"),
+        ("flake8-isort, flake8-mypy, yesqa", " has missing values:"),
+        ("flake8-isort, flake8-polyfill", None),
+        ("flake8-isort, flake8-polyfill, yesqa", None),
+    ],
+)
+def test_hook_dependency_changes(tmp_path, dependencies, message):
+    """Suggest removal only when the existing hook has all required dependencies and extra entries."""
+    project = (
+        ProjectMock(tmp_path)
+        .style("""
+        [[".pre-commit-config.yaml".repos]]
+        repo = "local"
+        [[".pre-commit-config.yaml".repos.hooks]]
+        id = "flake8"
+        additional_dependencies = ["flake8-isort", "flake8-polyfill"]
+        """)
+        .pre_commit(f"""
+        repos:
+          - repo: local
+            hooks:
+              - id: flake8
+                additional_dependencies: [{dependencies}]
+        """)
+    )
+    if message is None:
+        original = project.read_file(PRE_COMMIT_CONFIG_YAML)
+        project.api_check().assert_violations().api_fix().assert_violations()
+        assert project.read_file(PRE_COMMIT_CONFIG_YAML) == original
+        return
+
+    expected = """
+        repos:
+          - repo: local
+            hooks:
+              - id: flake8
+                additional_dependencies:
+                  - flake8-isort
+                  - flake8-polyfill
+        """
+    project.api_check_then_fix(Fuss(True, PRE_COMMIT_CONFIG_YAML, 368, message, expected)).assert_file_contents(
+        PRE_COMMIT_CONFIG_YAML, expected
     ).api_check().assert_violations()
 
 
