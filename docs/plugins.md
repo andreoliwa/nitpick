@@ -67,6 +67,27 @@ line = "abc"
 line = "def"
 ```
 
+Use `lines` for several independent lines in one rule. Blank lines in this
+setting are ignored. Use `block` for consecutive lines that must match in
+order, including indentation and any blank lines within the block. Separate
+blocks can appear in any order.
+
+```toml
+[["requirements.txt".contains]]
+lines = '''
+black
+flake8
+'''
+
+[["example.txt".contains]]
+block = '''
+first
+  second
+'''
+```
+
+Set exactly one of `line`, `lines` or `block` per `contains` entry.
+
 ## TOML files {#tomlplugin}
 
 Enforce configurations and autofix TOML files.
