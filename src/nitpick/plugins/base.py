@@ -167,7 +167,10 @@ class NitpickPlugin(metaclass=abc.ABCMeta):  # pylint: disable=too-many-instance
         if not expected_dict:
             expected_dict = self.expected_config
 
-        formatted_str = doc_class(obj=expected_dict).reformatted
+        return self._write_formatted_contents(doc_class(obj=expected_dict).reformatted)
+
+    def _write_formatted_contents(self, formatted_str: str) -> str:
+        """Show the same contents in the suggestion and the newly created file."""
         if self.autofix:
             self.file_path.parent.mkdir(exist_ok=True, parents=True)
             self.file_path.write_text(formatted_str)

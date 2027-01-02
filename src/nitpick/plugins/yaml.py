@@ -5,7 +5,7 @@ from __future__ import annotations
 from itertools import chain
 from typing import TYPE_CHECKING, ClassVar, cast
 
-from nitpick.blender import Comparison, YamlDoc, traverse_yaml_tree
+from nitpick.blender import Comparison, SensibleYAML, YamlDoc, traverse_yaml_tree
 from nitpick.config import SpecialConfig
 from nitpick.constants import PRE_COMMIT_CONFIG_YAML
 from nitpick.exceptions import Deprecation
@@ -88,7 +88,14 @@ class YamlPlugin(NitpickPlugin):
             ),
         )
         if self.autofix and self.dirty:
+            yaml_doc.updater.set_tab_width(self.info.project.yaml_tab_width)
             yaml_doc.updater.dump(yaml_doc.as_object, self.file_path)
+
+    def _format_yaml(self, data: JsonDict) -> str:
+        """Use the project indentation for both previews and new files."""
+        formatter = SensibleYAML()
+        formatter.set_tab_width(self.info.project.yaml_tab_width)
+        return formatter.dumps(data)
 
     @staticmethod
     def _remove_yaml_subkey(old_config: JsonDict) -> JsonDict:
@@ -128,12 +135,14 @@ class YamlPlugin(NitpickPlugin):
             self.dirty = True
 
         to_display = cast("YamlDoc", change or replacement)
-        yield self.reporter.make_fuss(violation, to_display.reformatted.strip(), prefix="", fixed=self.autofix)
+        yield self.reporter.make_fuss(
+            violation, self._format_yaml(to_display.as_object).strip(), prefix="", fixed=self.autofix
+        )
 
     @property
     def initial_contents(self) -> str:
         """Suggest the initial content for this missing file."""
-        return self.write_initial_contents(YamlDoc, self._remove_yaml_subkey(self.expected_config))
+        return self._write_formatted_contents(self._format_yaml(self._remove_yaml_subkey(self.expected_config)))
 
 
 @hookimpl
