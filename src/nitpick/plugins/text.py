@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, ClassVar
 
-from marshmallow import Schema
+from marshmallow import Schema, ValidationError, validates_schema
 from marshmallow.orderedset import OrderedSet
 
 from nitpick import fields
@@ -27,6 +27,15 @@ class TextItemSchema(Schema):
 
     error_messages = {"unknown": help_message("Unknown configuration", TEXT_FILE_RTFD_PAGE)}  # noqa: RUF012
     line = fields.NonEmptyString()
+    lines = fields.NonEmptyString()
+    block = fields.NonEmptyString()
+
+    @validates_schema
+    def check_rule(self, data, **_kwargs) -> None:
+        """Each item describes one line, a group of lines or a block."""
+        if len(data) != 1:
+            msg = "Set exactly one of line, lines or block."
+            raise ValidationError(msg)
 
 
 class TextSchema(Schema):
@@ -54,6 +63,27 @@ class TextPlugin(NitpickPlugin):
     [["some.txt".contains]]
     line = "def"
     ```
+
+    Use `lines` for several independent lines in one rule. Blank lines in this
+    setting are ignored. Use `block` for consecutive lines that must match in
+    order, including indentation and any blank lines within the block. Separate
+    blocks can appear in any order.
+
+    ```toml
+    [["requirements.txt".contains]]
+    lines = '''
+    black
+    flake8
+    '''
+
+    [["example.txt".contains]]
+    block = '''
+    first
+      second
+    '''
+    ```
+
+    Set exactly one of `line`, `lines` or `block` per `contains` entry.
     """
 
     identify_tags: ClassVar = {"text"}
@@ -65,8 +95,14 @@ class TextPlugin(NitpickPlugin):
 
     violation_base_code = 350
 
-    def _expected_lines(self):
-        return [obj.get("line") for obj in self.expected_config.get(KEY_CONTAINS, {})]
+    def _expected_lines(self) -> Iterator[str]:
+        for rule in self.expected_config.get(KEY_CONTAINS, []):
+            if "lines" in rule:
+                yield from (line for line in rule["lines"].splitlines() if line.strip())
+            elif "block" in rule:
+                yield "\n".join(rule["block"].splitlines())
+            else:
+                yield rule["line"]
 
     @property
     def initial_contents(self) -> str:
@@ -76,8 +112,11 @@ class TextPlugin(NitpickPlugin):
     def enforce_rules(self) -> Iterator[Fuss]:
         """Enforce rules for missing lines."""
         expected = OrderedSet(self._expected_lines())
-        actual = OrderedSet(self.file_path.read_text().split("\n"))
-        missing = expected - actual
+        contents = self.file_path.read_text()
+        actual = OrderedSet(contents.split("\n"))
+        # Match whole lines at both ends, including at the beginning or end of a file.
+        padded = "\n" + contents.removesuffix("\n") + "\n"
+        missing = [item for item in expected - actual if "\n" not in item or f"\n{item}\n" not in padded]
         if missing:
             yield self.reporter.make_fuss(Violations.MISSING_LINES, "\n".join(sorted(missing)))
 
