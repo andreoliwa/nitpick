@@ -7,9 +7,41 @@ import pytest
 from configupdater import ConfigUpdater
 
 from nitpick.constants import EDITOR_CONFIG, PYTHON_SETUP_CFG
+from nitpick.core import Project, ToolNitpickSectionSchema
+from nitpick.plugins.info import FileInfo
 from nitpick.plugins.ini import IniPlugin, Violations
 from nitpick.violations import Fuss, SharedViolations
 from tests.helpers import ProjectMock
+
+
+def test_ini_file_type_override(tmp_path):
+    """Use INI rules for both an absent file and an existing one with a non-standard name."""
+    project = ProjectMock(tmp_path).pyproject_toml(
+        '[tool.nitpick]\nstyle = "nitpick-style.toml"\n[tool.nitpick.file-types]\n".importlinter" = "ini"'
+    )
+    project.style('[".importlinter".importlinter]\nroot_package = "sample"')
+    expected = "[importlinter]\nroot_package = sample\n"
+    project.api_fix().assert_file_contents(".importlinter", expected)
+    project.save_file(".importlinter", "[importlinter]\nroot_package = old\n")
+    project.api_fix().assert_file_contents(".importlinter", expected).api_check().assert_violations()
+    project.cli_run()
+    project.flake8().assert_no_errors()
+    project.flake8(offline=True).assert_no_errors()
+
+
+def test_file_type_override_is_scoped_to_one_path_and_project(tmp_path):
+    """Keep automatic detection for other paths and other projects."""
+    project = Project(tmp_path)
+    project.file_types = {"config.json": "ini"}
+    assert FileInfo.create(project, "config.json").tags == {"ini"}
+    assert "json" in FileInfo.create(project, "sub/config.json").tags
+    assert "json" in FileInfo.create(Project(tmp_path), "config.json").tags
+
+
+@pytest.mark.parametrize("mapping", [{"": "ini"}, {"file": "unknown"}, {"file": ["ini"]}])
+def test_validate_file_types(mapping):
+    """Reject invalid file type mappings when reading project configuration."""
+    assert "file-types" in ToolNitpickSectionSchema().validate({"file-types": mapping})
 
 
 def test_setup_cfg_has_no_configuration(tmp_path):

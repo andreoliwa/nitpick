@@ -31,6 +31,9 @@ class FileInfo:
         else:
             clean_path = DOT + path_from_root[1:] if path_from_root.startswith("-") else path_from_root
 
+        if file_type := project.file_types.get(clean_path):
+            return cls(project, clean_path, {file_type})
+
         # When we run identify on the actual file we get better tags
         if Path(clean_path).exists():
             tags = set(identify.tags_from_path(clean_path))
