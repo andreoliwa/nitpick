@@ -147,3 +147,146 @@ def test_repo_with_different_key_value_pairs(tmp_path, datadir):
     ).assert_file_contents(
         PRE_COMMIT_CONFIG_YAML, datadir / "hook-args-change.yaml"
     ).api_check().assert_violations()
+
+
+def test_repeated_hook_ids_from_separate_styles(tmp_path):
+    """A hook from a second style can be in another block or share the first one."""
+    project = ProjectMock(tmp_path).pyproject_toml("""
+        [tool.nitpick]
+        style = ["source.toml", "docs.toml"]
+        """)
+    project.named_style(
+        "source",
+        """
+        [[".pre-commit-config.yaml".repos]]
+        repo = "local"
+        hooks = [{id = "lint", files = "src"}, {id = "lint", files = "tests"}]
+        """,
+    ).named_style(
+        "docs",
+        """
+        [[".pre-commit-config.yaml".repos]]
+        repo = "local"
+        hooks = [{id = "lint", files = "docs"}]
+        """,
+    )
+    project.pre_commit("""
+        repos:
+          - repo: local
+            hooks:
+              - id: lint
+                files: tests
+              - id: lint
+                files: src
+          - repo: local
+            hooks:
+              - id: lint
+                files: docs
+        """).api_check().assert_violations()
+    project.pre_commit("""
+        repos:
+          - repo: local
+            hooks:
+              - id: lint
+                files: docs
+              - id: lint
+                files: src
+              - id: lint
+                files: tests
+        """).api_check().assert_violations()
+
+
+def test_fix_repeated_hook_ids(tmp_path):
+    """Reserve matches before fixing a stale hook and adding a missing occurrence."""
+    project = (
+        ProjectMock(tmp_path)
+        .style("""
+        [[".pre-commit-config.yaml".repos]]
+        repo = "local"
+        hooks = [{id = "check", files = "a"}, {id = "check", files = "b"}, {id = "check", files = "c"}]
+        """)
+        .pre_commit("""
+        repos:
+          - repo: local
+            hooks:
+              - id: check
+                files: b  # already correct
+              - id: check
+                files: outdated
+                verbose: true
+              - id: other
+        """)
+    )
+    project.api_fix().assert_file_contents(
+        PRE_COMMIT_CONFIG_YAML,
+        """
+        repos:
+          - repo: local
+            hooks:
+              - id: check
+                files: b  # already correct
+              - id: check
+                files: a
+                verbose: true
+              - id: other
+              - id: check
+                files: c
+        """,
+    )
+    project.api_check().assert_violations().api_fix().assert_violations()
+
+
+def test_same_hook_id_in_different_repos(tmp_path):
+    """The same ID in another repo should not receive this fix."""
+    project = (
+        ProjectMock(tmp_path)
+        .style("""
+        [[".pre-commit-config.yaml".repos]]
+        repo = "second"
+        hooks = [{id = "lint", files = "docs"}]
+        """)
+        .pre_commit("""
+        repos:
+          - repo: first
+            hooks:
+              - id: lint
+                files: src
+          - repo: second
+            hooks:
+              - id: lint
+                files: old
+        """)
+    )
+    project.api_fix().assert_file_contents(
+        PRE_COMMIT_CONFIG_YAML,
+        """
+        repos:
+          - repo: first
+            hooks:
+              - id: lint
+                files: src
+          - repo: second
+            hooks:
+              - id: lint
+                files: docs
+        """,
+    ).api_check().assert_violations()
+
+
+def test_specific_hook_can_match_after_an_id_only_rule(tmp_path):
+    """The general rule can use either hook, but only one has the required files."""
+    ProjectMock(tmp_path).style("""
+        [[".pre-commit-config.yaml".repos]]
+        repo = "local"
+        hooks = [{id = "check"}, {id = "check", files = "docs"}]
+        """).pre_commit(
+        """
+        repos:
+          - repo: local
+            hooks:
+              - id: check
+                files: docs
+              - id: check
+                files: src
+        """
+    ).api_check().assert_violations()
