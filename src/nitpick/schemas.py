@@ -8,7 +8,7 @@ from sortedcontainers import SortedDict
 
 from nitpick import fields
 from nitpick.blender import flatten_quotes
-from nitpick.constants import PYTHON_SETUP_CFG, READ_THE_DOCS_URL
+from nitpick.constants import PYTHON_DOT_FLAKE8, PYTHON_SETUP_CFG, READ_THE_DOCS_URL
 
 
 def flatten_marshmallow_errors(errors: dict) -> str:
@@ -64,7 +64,7 @@ class NitpickFilesSectionSchema(BaseNitpickSchema):
     absent = fields.Dict(fields.NonEmptyString, fields.String())
     present = fields.Dict(fields.NonEmptyString, fields.String())
     # TODO: refactor: load this schema dynamically for INI files
-    flake8 = fields.Nested(IniSchema, data_key=".flake8")
+    flake8 = fields.Nested(IniSchema, data_key=PYTHON_DOT_FLAKE8)
     setup_cfg = fields.Nested(IniSchema, data_key=PYTHON_SETUP_CFG)
 
 
